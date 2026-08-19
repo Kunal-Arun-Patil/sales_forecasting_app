@@ -1,353 +1,1165 @@
-# -----------------------------
-# Import Required Libraries
-# -----------------------------
+# ============================================================
+# AI POWERED SALES FORECASTING SYSTEM
+# Flask + ARIMA + Pandas
+# Vercel Compatible
+# ============================================================
+
+from flask import Flask, request, render_template_string, send_file
 import pandas as pd
-import matplotlib.pyplot as plt
-import streamlit as st
+import numpy as np
 from statsmodels.tsa.arima.model import ARIMA
+import io
+import base64
+import matplotlib
 
-# -----------------------------
-# Page Configuration
-# -----------------------------
-st.set_page_config(
-    page_title="AI Powered Sales Forecasting System",
-    page_icon="📈",
-    layout="wide"
-)
+# Use non-GUI backend for Vercel
+matplotlib.use("Agg")
 
-# -----------------------------
-# App Title
-# -----------------------------
-st.title("📈 AI Powered Sales Forecasting System")
+import matplotlib.pyplot as plt
 
-st.write(
-    "Upload a CSV file containing monthly data and "
-    "select a value to forecast."
-)
 
-# -----------------------------
-# Upload CSV
-# -----------------------------
-uploaded_file = st.file_uploader(
-    "Upload CSV File",
-    type=["csv"]
-)
+# ============================================================
+# FLASK APPLICATION
+# ============================================================
 
-# -----------------------------
-# If File Uploaded
-# -----------------------------
-if uploaded_file is not None:
+app = Flask(__name__)
 
-    try:
 
-        # -----------------------------
-        # Read CSV
-        # -----------------------------
-        df = pd.read_csv(uploaded_file)
+# ============================================================
+# HTML TEMPLATE
+# ============================================================
 
-        # Remove extra spaces from column names
-        df.columns = df.columns.str.strip()
+HTML_TEMPLATE = """
+<!DOCTYPE html>
 
-        # -----------------------------
-        # Dataset Preview
-        # -----------------------------
-        st.subheader("📋 Dataset Preview")
+<html lang="en">
 
-        st.dataframe(
-            df.head(10),
-            use_container_width=True
-        )
+<head>
 
-        # -----------------------------
-        # Check Month Column
-        # -----------------------------
-        if "month" not in df.columns:
+    <meta charset="UTF-8">
 
-            st.error(
-                "❌ 'month' column not found."
-            )
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
 
-            st.write(
-                "Columns found in your CSV:"
-            )
+    <title>AI Powered Sales Forecasting System</title>
 
-            st.write(
-                df.columns.tolist()
-            )
+    <style>
 
-            st.stop()
+        * {
+            box-sizing: border-box;
+        }
 
-        # -----------------------------
-        # Convert Month
-        # -----------------------------
-        df["month"] = pd.to_datetime(
-            df["month"],
-            errors="coerce"
-        )
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+            background: #f4f7fb;
+            color: #222;
+        }
 
-        # -----------------------------
-        # Find Numeric Columns
-        # -----------------------------
-        numeric_columns = [
-            col for col in df.columns
-            if col != "month"
-            and pd.api.types.is_numeric_dtype(df[col])
-        ]
+        .container {
+            width: 90%;
+            max-width: 1200px;
+            margin: 30px auto;
+        }
 
-        if not numeric_columns:
+        .header {
+            background: linear-gradient(
+                135deg,
+                #1d4ed8,
+                #7c3aed
+            );
 
-            st.error(
-                "❌ No numeric forecasting columns found."
-            )
+            color: white;
+            padding: 30px;
+            border-radius: 15px;
+            margin-bottom: 25px;
+        }
 
-            st.stop()
+        .header h1 {
+            margin: 0 0 10px;
+            font-size: 32px;
+        }
 
-        # -----------------------------
-        # Select Forecast Metric
-        # -----------------------------
-        st.subheader("🎯 Select Forecast Metric")
+        .header p {
+            margin: 0;
+            font-size: 16px;
+        }
 
-        selected_column = st.selectbox(
-            "Choose what you want to forecast:",
-            numeric_columns
-        )
+        .card {
+            background: white;
+            padding: 25px;
+            margin-bottom: 25px;
+            border-radius: 15px;
+            box-shadow:
+                0 4px 15px rgba(0,0,0,0.08);
+        }
 
-        # -----------------------------
-        # Clean Selected Data
-        # -----------------------------
-        data = df[
-            ["month", selected_column]
-        ].copy()
+        h2 {
+            color: #1d4ed8;
+            margin-top: 0;
+        }
 
-        data[selected_column] = pd.to_numeric(
-            data[selected_column],
-            errors="coerce"
-        )
+        input[type="file"],
+        select,
+        input[type="number"] {
+            width: 100%;
+            padding: 12px;
+            margin-top: 8px;
+            margin-bottom: 15px;
+            border: 1px solid #ccc;
+            border-radius: 8px;
+            font-size: 15px;
+        }
 
-        data = data.dropna()
+        button {
+            background: #1d4ed8;
+            color: white;
+            border: none;
+            padding: 13px 25px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 16px;
+        }
 
-        # Sort by month
-        data = data.sort_values("month")
+        button:hover {
+            background: #153eaa;
+        }
 
-        # Remove duplicate months
-        data = data.groupby(
-            "month"
-        )[selected_column].mean().reset_index()
+        .error {
+            background: #fee2e2;
+            color: #991b1b;
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
 
-        # Set month as index
-        data.set_index(
-            "month",
-            inplace=True
-        )
+        .success {
+            background: #dcfce7;
+            color: #166534;
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
 
-        # -----------------------------
-        # Check Data
-        # -----------------------------
-        if len(data) < 10:
+        .warning {
+            background: #fef3c7;
+            color: #92400e;
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
 
-            st.warning(
-                "⚠️ At least 10 months of data are "
-                "recommended for ARIMA forecasting."
-            )
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 15px;
+        }
 
-        # -----------------------------
-        # Historical Data
-        # -----------------------------
-        st.subheader(
-            f"📊 Historical {selected_column}"
-        )
+        th {
+            background: #1d4ed8;
+            color: white;
+            padding: 12px;
+            text-align: left;
+        }
 
-        fig, ax = plt.subplots(
-            figsize=(10, 5)
-        )
+        td {
+            padding: 10px;
+            border-bottom: 1px solid #ddd;
+        }
+
+        tr:hover {
+            background: #f3f4f6;
+        }
+
+        .metrics {
+            display: grid;
+            grid-template-columns:
+                repeat(auto-fit, minmax(220px, 1fr));
+            gap: 20px;
+        }
+
+        .metric {
+            background: #f8fafc;
+            border-left: 5px solid #1d4ed8;
+            padding: 20px;
+            border-radius: 10px;
+        }
+
+        .metric h3 {
+            margin: 0;
+            color: #555;
+            font-size: 15px;
+        }
+
+        .metric p {
+            font-size: 25px;
+            font-weight: bold;
+            margin: 10px 0 0;
+            color: #1d4ed8;
+        }
+
+        .chart {
+            width: 100%;
+            overflow-x: auto;
+        }
+
+        .chart img {
+            width: 100%;
+            max-width: 1000px;
+            display: block;
+            margin: auto;
+        }
+
+        .download {
+            display: inline-block;
+            background: #16a34a;
+            color: white;
+            text-decoration: none;
+            padding: 13px 20px;
+            border-radius: 8px;
+            margin-top: 10px;
+        }
+
+        .download:hover {
+            background: #15803d;
+        }
+
+        .footer {
+            text-align: center;
+            color: #666;
+            padding: 20px;
+        }
+
+    </style>
+
+</head>
+
+
+<body>
+
+<div class="container">
+
+    <div class="header">
+
+        <h1>
+            📈 AI Powered Sales Forecasting System
+        </h1>
+
+        <p>
+            Upload monthly sales data and generate
+            future predictions using ARIMA.
+        </p>
+
+    </div>
+
+
+    {% if error %}
+
+    <div class="error">
+        {{ error }}
+    </div>
+
+    {% endif %}
+
+
+    {% if success %}
+
+    <div class="success">
+        {{ success }}
+    </div>
+
+    {% endif %}
+
+
+    <div class="card">
+
+        <h2>📁 Upload Sales Dataset</h2>
+
+        <form
+            method="POST"
+            enctype="multipart/form-data"
+        >
+
+            <label>
+                Select CSV File
+            </label>
+
+            <input
+                type="file"
+                name="file"
+                accept=".csv"
+                required
+            >
+
+            <button type="submit">
+                🚀 Analyze & Forecast
+            </button>
+
+        </form>
+
+    </div>
+
+
+    {% if preview %}
+
+    <div class="card">
+
+        <h2>📋 Dataset Preview</h2>
+
+        {{ preview | safe }}
+
+    </div>
+
+    {% endif %}
+
+
+    {% if columns %}
+
+    <div class="card">
+
+        <h2>🎯 Forecast Settings</h2>
+
+        <form method="POST">
+
+            <input
+                type="hidden"
+                name="action"
+                value="forecast"
+            >
+
+            <input
+                type="hidden"
+                name="csv_data"
+                value="{{ csv_data }}"
+            >
+
+            <label>
+                Select Forecast Metric
+            </label>
+
+            <select
+                name="selected_column"
+                required
+            >
+
+                {% for column in columns %}
+
+                <option value="{{ column }}">
+                    {{ column }}
+                </option>
+
+                {% endfor %}
+
+            </select>
+
+
+            <label>
+                Number of Months to Forecast
+            </label>
+
+            <input
+                type="number"
+                name="months"
+                min="1"
+                max="12"
+                value="3"
+                required
+            >
+
+
+            <button type="submit">
+                🔮 Generate Forecast
+            </button>
+
+        </form>
+
+    </div>
+
+    {% endif %}
+
+
+    {% if historical_chart %}
+
+    <div class="card">
+
+        <h2>
+            📊 Historical {{ selected_column }}
+        </h2>
+
+        <div class="chart">
+
+            <img
+                src="data:image/png;base64,{{ historical_chart }}"
+                alt="Historical Chart"
+            >
+
+        </div>
+
+    </div>
+
+    {% endif %}
+
+
+    {% if forecast_table %}
+
+    <div class="card">
+
+        <h2>
+            📈 Future {{ selected_column }} Prediction
+        </h2>
+
+        {{ forecast_table | safe }}
+
+    </div>
+
+
+    <div class="card">
+
+        <h2>
+            📊 Forecast Metrics
+        </h2>
+
+        <div class="metrics">
+
+            <div class="metric">
+
+                <h3>
+                    Average Forecast
+                </h3>
+
+                <p>
+                    {{ average_prediction }}
+                </p>
+
+            </div>
+
+
+            <div class="metric">
+
+                <h3>
+                    Total Forecast
+                </h3>
+
+                <p>
+                    {{ total_prediction }}
+                </p>
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <div class="card">
+
+        <h2>
+            🤖 ARIMA Model
+        </h2>
+
+        <div class="success">
+
+            ✅ ARIMA model trained successfully.
+
+        </div>
+
+        <p>
+            Model:
+            <strong>ARIMA(1, 1, 1)</strong>
+        </p>
+
+        <p>
+            Forecast period:
+            <strong>{{ forecast_months }} months</strong>
+        </p>
+
+    </div>
+
+
+    <div class="card">
+
+        <h2>
+            📊 Historical vs Forecast
+        </h2>
+
+        <div class="chart">
+
+            <img
+                src="data:image/png;base64,{{ forecast_chart }}"
+                alt="Forecast Chart"
+            >
+
+        </div>
+
+    </div>
+
+
+    <div class="card">
+
+        <h2>
+            ⬇️ Download Forecast
+        </h2>
+
+        <a
+            class="download"
+            href="/download"
+        >
+            Download Forecast CSV
+        </a>
+
+    </div>
+
+    {% endif %}
+
+
+    <div class="footer">
+
+        AI Powered Sales Forecasting System
+        <br>
+        Flask + ARIMA + Python
+
+    </div>
+
+</div>
+
+</body>
+
+</html>
+"""
+
+
+# ============================================================
+# GLOBAL FORECAST DATA
+# ============================================================
+
+forecast_csv = None
+
+
+# ============================================================
+# CREATE CHART
+# ============================================================
+
+def create_chart(
+    historical_data,
+    forecast_data=None,
+    title="Sales Forecast"
+):
+
+    fig, ax = plt.subplots(
+        figsize=(10, 5)
+    )
+
+    # Historical data
+    ax.plot(
+        historical_data.index,
+        historical_data.values,
+        marker="o",
+        label="Historical"
+    )
+
+    # Forecast data
+    if forecast_data is not None:
 
         ax.plot(
-            data.index,
-            data[selected_column],
-            marker="o",
-            label="Historical Data"
-        )
-
-        ax.set_xlabel("Month")
-        ax.set_ylabel(selected_column)
-        ax.set_title(
-            f"Historical {selected_column}"
-        )
-
-        ax.legend()
-
-        plt.xticks(rotation=45)
-        plt.tight_layout()
-
-        st.pyplot(fig)
-
-        # -----------------------------
-        # Forecast Period
-        # -----------------------------
-        st.subheader("🔮 Forecast Settings")
-
-        months = st.slider(
-            "Select number of months to forecast",
-            min_value=1,
-            max_value=12,
-            value=3
-        )
-
-        # -----------------------------
-        # ARIMA Model
-        # -----------------------------
-        st.subheader(
-            "🤖 ARIMA Forecasting Model"
-        )
-
-        try:
-
-            model = ARIMA(
-                data[selected_column],
-                order=(1, 1, 1)
-            )
-
-            model_fit = model.fit()
-
-            st.success(
-                "✅ ARIMA model trained successfully."
-            )
-
-        except Exception as e:
-
-            st.error(
-                f"❌ Model training failed: {e}"
-            )
-
-            st.stop()
-
-        # -----------------------------
-        # Forecast
-        # -----------------------------
-        forecast = model_fit.forecast(
-            steps=months
-        )
-
-        # -----------------------------
-        # Future Dates
-        # -----------------------------
-        last_month = data.index.max()
-
-        future_dates = pd.date_range(
-            start=last_month + pd.DateOffset(months=1),
-            periods=months,
-            freq="MS"
-        )
-
-        forecast_df = pd.DataFrame(
-            {
-                "Month": future_dates,
-                f"Predicted {selected_column}": forecast.values
-            }
-        )
-
-        forecast_df.set_index(
-            "Month",
-            inplace=True
-        )
-
-        # -----------------------------
-        # Forecast Results
-        # -----------------------------
-        st.subheader(
-            f"📈 Future {selected_column} Prediction"
-        )
-
-        st.dataframe(
-            forecast_df,
-            use_container_width=True
-        )
-
-        # -----------------------------
-        # Metrics
-        # -----------------------------
-        average_prediction = forecast_df[
-            f"Predicted {selected_column}"
-        ].mean()
-
-        total_prediction = forecast_df[
-            f"Predicted {selected_column}"
-        ].sum()
-
-        col1, col2 = st.columns(2)
-
-        with col1:
-
-            st.metric(
-                "Average Forecast",
-                f"{average_prediction:,.2f}"
-            )
-
-        with col2:
-
-            st.metric(
-                "Total Forecast",
-                f"{total_prediction:,.2f}"
-            )
-
-        # -----------------------------
-        # Forecast Graph
-        # -----------------------------
-        st.subheader(
-            "📊 Historical vs Forecast"
-        )
-
-        fig2, ax2 = plt.subplots(
-            figsize=(10, 5)
-        )
-
-        # Historical
-        ax2.plot(
-            data.index,
-            data[selected_column],
-            marker="o",
-            label="Historical"
-        )
-
-        # Forecast
-        ax2.plot(
-            forecast_df.index,
-            forecast_df[
-                f"Predicted {selected_column}"
-            ],
+            forecast_data.index,
+            forecast_data.values,
             marker="o",
             linestyle="--",
             label="Forecast"
         )
 
-        ax2.set_xlabel("Month")
-        ax2.set_ylabel(selected_column)
+    ax.set_xlabel("Month")
 
-        ax2.set_title(
-            f"{selected_column}: Historical vs Forecast"
+    ax.set_ylabel("Value")
+
+    ax.set_title(title)
+
+    ax.legend()
+
+    plt.xticks(
+        rotation=45
+    )
+
+    plt.tight_layout()
+
+    # Save chart to memory
+    image_buffer = io.BytesIO()
+
+    plt.savefig(
+        image_buffer,
+        format="png",
+        bbox_inches="tight"
+    )
+
+    plt.close(fig)
+
+    image_buffer.seek(0)
+
+    return base64.b64encode(
+        image_buffer.getvalue()
+    ).decode("utf-8")
+
+
+# ============================================================
+# HOME ROUTE
+# ============================================================
+
+@app.route(
+    "/",
+    methods=["GET", "POST"]
+)
+def home():
+
+    global forecast_csv
+
+    error = None
+    success = None
+
+    preview = None
+    columns = None
+
+    csv_data = None
+
+    historical_chart = None
+    forecast_chart = None
+
+    forecast_table = None
+
+    average_prediction = None
+    total_prediction = None
+
+    selected_column = None
+    forecast_months = None
+
+
+    # ========================================================
+    # UPLOAD CSV
+    # ========================================================
+
+    if request.method == "POST":
+
+        action = request.form.get(
+            "action"
         )
 
-        ax2.legend()
 
-        plt.xticks(rotation=45)
-        plt.tight_layout()
+        # ====================================================
+        # FIRST STEP: UPLOAD FILE
+        # ====================================================
 
-        st.pyplot(fig2)
+        if action != "forecast":
 
-        # -----------------------------
-        # Download Forecast
-        # -----------------------------
-        csv_output = forecast_df.to_csv()
+            uploaded_file = request.files.get(
+                "file"
+            )
 
-        st.download_button(
-            label="⬇️ Download Forecast CSV",
-            data=csv_output,
-            file_name="sales_forecast.csv",
-            mime="text/csv"
+            if uploaded_file is None:
+
+                error = "❌ Please upload a CSV file."
+
+                return render_template_string(
+                    HTML_TEMPLATE,
+                    error=error
+                )
+
+
+            if uploaded_file.filename == "":
+
+                error = "❌ No file selected."
+
+                return render_template_string(
+                    HTML_TEMPLATE,
+                    error=error
+                )
+
+
+            try:
+
+                # Read CSV
+                df = pd.read_csv(
+                    uploaded_file
+                )
+
+                # Clean column names
+                df.columns = (
+                    df.columns
+                    .astype(str)
+                    .str.strip()
+                )
+
+
+                # Preview
+                preview = df.head(
+                    10
+                ).to_html(
+                    classes="table",
+                    index=False,
+                    border=0
+                )
+
+
+                # Check month column
+                if "month" not in df.columns:
+
+                    error = (
+                        "❌ 'month' column not found. "
+                        "Your CSV must contain a column "
+                        "named 'month'."
+                    )
+
+                    return render_template_string(
+                        HTML_TEMPLATE,
+                        error=error,
+                        preview=preview
+                    )
+
+
+                # Convert month
+                df["month"] = pd.to_datetime(
+                    df["month"],
+                    errors="coerce"
+                )
+
+
+                # Find numeric columns
+                numeric_columns = []
+
+                for column in df.columns:
+
+                    if column == "month":
+
+                        continue
+
+                    converted = pd.to_numeric(
+                        df[column],
+                        errors="coerce"
+                    )
+
+                    if converted.notna().any():
+
+                        numeric_columns.append(
+                            column
+                        )
+
+
+                if not numeric_columns:
+
+                    error = (
+                        "❌ No numeric forecasting "
+                        "columns found."
+                    )
+
+                    return render_template_string(
+                        HTML_TEMPLATE,
+                        error=error,
+                        preview=preview
+                    )
+
+
+                # Store cleaned CSV
+                csv_data = df.to_csv(
+                    index=False
+                )
+
+                success = (
+                    "✅ Dataset uploaded successfully. "
+                    "Select a metric to forecast."
+                )
+
+
+                return render_template_string(
+                    HTML_TEMPLATE,
+                    success=success,
+                    preview=preview,
+                    columns=numeric_columns,
+                    csv_data=csv_data
+                )
+
+
+            except Exception as e:
+
+                error = (
+                    f"❌ Could not read CSV file: {e}"
+                )
+
+                return render_template_string(
+                    HTML_TEMPLATE,
+                    error=error
+                )
+
+
+        # ====================================================
+        # SECOND STEP: FORECAST
+        # ====================================================
+
+        else:
+
+            try:
+
+                selected_column = request.form.get(
+                    "selected_column"
+                )
+
+                forecast_months = int(
+                    request.form.get(
+                        "months",
+                        3
+                    )
+                )
+
+                csv_data = request.form.get(
+                    "csv_data"
+                )
+
+
+                if not csv_data:
+
+                    error = (
+                        "❌ Dataset information was lost. "
+                        "Please upload the CSV again."
+                    )
+
+                    return render_template_string(
+                        HTML_TEMPLATE,
+                        error=error
+                    )
+
+
+                # Read stored CSV
+                df = pd.read_csv(
+                    io.StringIO(csv_data)
+                )
+
+
+                # Clean column names
+                df.columns = (
+                    df.columns
+                    .astype(str)
+                    .str.strip()
+                )
+
+
+                # Convert month
+                df["month"] = pd.to_datetime(
+                    df["month"],
+                    errors="coerce"
+                )
+
+
+                # Convert selected column
+                df[selected_column] = pd.to_numeric(
+                    df[selected_column],
+                    errors="coerce"
+                )
+
+
+                # Select required columns
+                data = df[
+                    [
+                        "month",
+                        selected_column
+                    ]
+                ].copy()
+
+
+                # Remove missing data
+                data = data.dropna()
+
+
+                # Sort by month
+                data = data.sort_values(
+                    "month"
+                )
+
+
+                # Remove duplicate months
+                data = (
+                    data
+                    .groupby("month")
+                    [selected_column]
+                    .mean()
+                    .reset_index()
+                )
+
+
+                # Set index
+                data.set_index(
+                    "month",
+                    inplace=True
+                )
+
+
+                # Check data
+                if len(data) < 3:
+
+                    error = (
+                        "❌ At least 3 months of valid "
+                        "data are required for forecasting."
+                    )
+
+                    return render_template_string(
+                        HTML_TEMPLATE,
+                        error=error
+                    )
+
+
+                # =================================================
+                # HISTORICAL CHART
+                # =================================================
+
+                historical_chart = create_chart(
+                    data[selected_column],
+                    title=(
+                        f"Historical "
+                        f"{selected_column}"
+                    )
+                )
+
+
+                # =================================================
+                # ARIMA MODEL
+                # =================================================
+
+                model = ARIMA(
+                    data[selected_column],
+                    order=(1, 1, 1)
+                )
+
+
+                model_fit = model.fit()
+
+
+                # =================================================
+                # FORECAST
+                # =================================================
+
+                forecast = model_fit.forecast(
+                    steps=forecast_months
+                )
+
+
+                # =================================================
+                # FUTURE DATES
+                # =================================================
+
+                last_month = data.index.max()
+
+
+                future_dates = pd.date_range(
+
+                    start=(
+                        last_month
+                        + pd.DateOffset(
+                            months=1
+                        )
+                    ),
+
+                    periods=forecast_months,
+
+                    freq="MS"
+                )
+
+
+                # =================================================
+                # FORECAST DATAFRAME
+                # =================================================
+
+                forecast_df = pd.DataFrame(
+
+                    {
+                        "Month": future_dates,
+
+                        f"Predicted "
+                        f"{selected_column}":
+                            forecast.values
+                    }
+                )
+
+
+                forecast_df.set_index(
+                    "Month",
+                    inplace=True
+                )
+
+
+                # =================================================
+                # DOWNLOAD DATA
+                # =================================================
+
+                forecast_csv = (
+                    forecast_df
+                    .to_csv()
+                    .encode("utf-8")
+                )
+
+
+                # =================================================
+                # FORECAST TABLE
+                # =================================================
+
+                forecast_table = (
+                    forecast_df
+                    .round(2)
+                    .reset_index()
+                    .to_html(
+                        index=False,
+                        border=0
+                    )
+                )
+
+
+                # =================================================
+                # METRICS
+                # =================================================
+
+                forecast_values = (
+                    forecast_df[
+                        f"Predicted "
+                        f"{selected_column}"
+                    ]
+                )
+
+
+                average_prediction = (
+                    f"{forecast_values.mean():,.2f}"
+                )
+
+
+                total_prediction = (
+                    f"{forecast_values.sum():,.2f}"
+                )
+
+
+                # =================================================
+                # FORECAST CHART
+                # =================================================
+
+                forecast_chart = create_chart(
+
+                    data[selected_column],
+
+                    forecast_values,
+
+                    title=(
+                        f"{selected_column}: "
+                        f"Historical vs Forecast"
+                    )
+                )
+
+
+                success = (
+                    "✅ Forecast generated successfully."
+                )
+
+
+                return render_template_string(
+
+                    HTML_TEMPLATE,
+
+                    success=success,
+
+                    selected_column=(
+                        selected_column
+                    ),
+
+                    forecast_months=(
+                        forecast_months
+                    ),
+
+                    historical_chart=(
+                        historical_chart
+                    ),
+
+                    forecast_chart=(
+                        forecast_chart
+                    ),
+
+                    forecast_table=(
+                        forecast_table
+                    ),
+
+                    average_prediction=(
+                        average_prediction
+                    ),
+
+                    total_prediction=(
+                        total_prediction
+                    )
+                )
+
+
+            except Exception as e:
+
+                error = (
+                    f"❌ Forecasting failed: {e}"
+                )
+
+                return render_template_string(
+                    HTML_TEMPLATE,
+                    error=error
+                )
+
+
+    # ========================================================
+    # GET REQUEST
+    # ========================================================
+
+    return render_template_string(
+        HTML_TEMPLATE
+    )
+
+
+# ============================================================
+# DOWNLOAD FORECAST
+# ============================================================
+
+@app.route(
+    "/download"
+)
+def download():
+
+    global forecast_csv
+
+    if forecast_csv is None:
+
+        return (
+            "No forecast available. "
+            "Generate a forecast first.",
+            404
         )
 
-    except Exception as e:
 
-        st.error(
-            f"❌ Something went wrong: {e}"
+    return send_file(
+
+        io.BytesIO(
+            forecast_csv
+        ),
+
+        mimetype="text/csv",
+
+        as_attachment=True,
+
+        download_name=(
+            "sales_forecast.csv"
         )
+    )
+
+
+# ============================================================
+# VERCEL ENTRY POINT
+# ============================================================
+
+application = app
+
+
+# ============================================================
+# LOCAL DEVELOPMENT
+# ============================================================
+
+if __name__ == "__main__":
+
+    app.run(
+        host="0.0.0.0",
+        port=5000,
+        debug=True
+    )
