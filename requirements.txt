@@ -1,8 +1,5 @@
+Flask
 pandas
 numpy
 matplotlib
-streamlit
 statsmodels
-prophet
-tensorflow
-scikit-learn
